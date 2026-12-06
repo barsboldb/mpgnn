@@ -134,7 +134,7 @@ def fig_encodings():
     series = (("adj. rows", "q3lr", (7, 3)), ("+ RWSE", "enc_rwse8", (7, -11)),
               ("+ 2-step", "enc_khop2", (7, -3)), ("+ 4-step", "enc_khop4", (7, -3)))
     for i, (label, sw, off) in enumerate(series):
-        runs = load_runs(sw)
+        runs = load_runs(sw) + (load_runs(sw + "_L") if sw.startswith("enc_khop") else [])
         scaling_series(ax, i, label, runs, sorted({r["config"]["n"] for r in runs}), "test_pair", off)
     edges = load_runs("enc_edges96k")
     m32 = np.mean(seed_crossings(edges, 32, None, "test_pair", "final"))
@@ -143,8 +143,8 @@ def fig_encodings():
     ax.plot([40], [m40], marker="v", mfc="none", mec=INK2, ms=6, zorder=3)
     ax.annotate("", xy=(40, m40 * 1.45), xytext=(40, m40 * 1.05),
                 arrowprops=dict(arrowstyle="->", color=INK2, lw=1.2))
-    log2_axes(ax, [32, 40, 48, 56, 72], [2, 4, 8, 16, 32, 64, 128])
-    ax.set(xlim=(29, 92), ylim=(2.5, 140), xlabel="graph size n", ylabel=r"width $m^*$")
+    log2_axes(ax, [32, 48, 72, 96, 128], [2, 4, 8, 16, 32, 64, 128])
+    ax.set(xlim=(29, 150), ylim=(2.5, 140), xlabel="graph size n", ylabel=r"width $m^*$")
     legend_top(ax, 3)
     save(fig, "width-encodings.png")
 
@@ -154,8 +154,9 @@ ENC = {  # label, colour, marker, sweeps
     "base": ("adj. rows", C[0], "o", ["q3lr_d12h8.*", "q3lr_d12h8_72.*"]),
     "eb": ("adj. rows + bias", C[1], "^",
            ["ebd12hd2_s.*", "ebd12hd2_72.*", "ebd12hd2_96.*", "ebd12hd2_128.*", "ebd12hd2_L.*",
-            "ebd12hd2_128w4.*"]),
-    "rid": ("random ID + bias", C[2], "s", ["ebd12rid_b2c.*", "ebd12rid_b2.*", "ebd12rid_b2L.*"]),
+            "ebd12hd2_128w4.*", "ebd12hd2_192.*"]),
+    "rid": ("random ID + bias", C[2], "s", ["ebd12rid_b2c.*", "ebd12rid_b2.*", "ebd12rid_b2L.*",
+             "ebd12rid_b2_128.*", "ebd12rid_b2_192.*"]),
 }
 RUNS = {k: rows(*v[3]) for k, v in ENC.items()}
 
@@ -190,7 +191,7 @@ def fig_d12_mstar():
     ax.plot([72], [150], marker="o", color=C[0], **EDGE)
     ax.text(76, 150, "> 144", fontsize=7.5, color=INK2, va="center")
     ax.set_xscale("log"); ax.set_yscale("log"); ax.minorticks_off()
-    xt, yt = [32, 40, 48, 56, 72, 96, 128], [4, 8, 16, 32, 64, 128]
+    xt, yt = [32, 48, 72, 96, 128, 192], [4, 8, 16, 32, 64, 128]
     ax.set_xticks(xt); ax.set_xticklabels(xt); ax.set_yticks(yt); ax.set_yticklabels(yt)
     ax.set(xlabel="graph size n", ylabel=r"width $m^*$", ylim=(3, 260))
     legend_top(ax, 2)
@@ -198,8 +199,8 @@ def fig_d12_mstar():
 
 
 def fig_d12_seeds():
-    ns = [32, 40, 48, 56, 72, 96, 128]
-    fig, axs = plt.subplots(2, 4, figsize=(7.0, 3.8), sharey=True)
+    ns = [32, 40, 48, 56, 72, 96, 128, 192]
+    fig, axs = plt.subplots(3, 3, figsize=(7.0, 5.4), sharey=True)
     for ax, n in zip(axs.flat, ns):
         for k, (lab, col, mk, _) in ENC.items():
             byw = cells(RUNS[k]).get(n)
@@ -217,8 +218,9 @@ def fig_d12_seeds():
         ax.set_title(f"n = {n}", fontsize=9); ax.set_ylim(0.72, 1.01); ax.set_xlim(1.6, 190)
     for ax in axs[:, 0]:
         ax.set_ylabel("test pair acc.")
-    for ax in axs[1, :3]:
+    for ax in axs[2, :2]:
         ax.set_xlabel("width m")
+    axs[1, 2].set_xlabel("width m")
     leg = axs.flat[-1]; leg.axis("off")
     for k, (lab, col, mk, _) in ENC.items():
         leg.scatter([], [], color=col, marker=mk, label=lab)
