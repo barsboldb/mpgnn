@@ -442,11 +442,13 @@ SWEEPS["q3lr_d12h8_72s"] = dict(SWEEPS["q3lr_d12h8_72"], steps=48000, widths_by_
 # 128k dense graphs at n = 256 are 17 GB, compact 1.1 GB.
 # Depth 12: edge bias on adjacency rows (ebd12hd2_*: m* ~ 6 flat over n = 32-128) and random IDs
 # at bias start 2 (ebd12rid_b2*: m* 6 -> ~10 over n = 32-128), 4 seeds, widths around those m*.
+# T4 time per 24k-step run is ~linear in m: ~0.08 h per unit of width at n = 192, ~0.14 at 256, so
+# the budget (38 units) runs n = 192 for both; the n = 256 pair is defined but not run.
 for _n in (192, 256):
     SWEEPS[f"ebd12hd2_{_n}"] = dict(SWEEPS["ebd12hd2_128"], ns=[_n], compact=True,
-                                    widths_by_n={_n: [4, 6, 8, 12]})
+                                    widths_by_n={_n: [4, 6, 8]})
     SWEEPS[f"ebd12rid_b2_{_n}"] = dict(SWEEPS["ebd12rid_b2_128"], ns=[_n], compact=True,
-                                       widths_by_n={_n: [8, 12, 16, 24]})
+                                       widths_by_n={_n: [8, 12, 16]})
 # Depth 6 encodings: k-hop rows, n^1.27 (khop2, n = 32-72) and n^1.03 (khop4, n = 40-72). Widths
 # bracket each line's prediction (khop2 ~36 at n = 96; khop4 ~6 at 96, ~8 at 128), 2 seeds.
 SWEEPS["enc_khop2_L"] = dict(SWEEPS["enc_khop2"], ns=[96], seeds=[0, 1], compact=True,
