@@ -436,6 +436,24 @@ SWEEPS["q3lr_d12h8"] = dict(SWEEPS["q3lr"], depths=[12], head_dim=8, seeds=[0, 1
 SWEEPS["q3lr_d12h8_72"] = dict(SWEEPS["q3lr_d12h8"], ns=[72], widths_by_n={72: [80, 112, 144]})
 SWEEPS["q3lr_d12h8_72s"] = dict(SWEEPS["q3lr_d12h8_72"], steps=48000, widths_by_n={72: [112, 144]})
 
+# Widest n range for the thesis (2026-12-07, Colab). Every finished curve stretched to the largest n
+# the budget allows, same protocol as the run it extends (128k graphs, 24k steps, LR 1e-3).
+# n >= 192 store graphs compact (bit-packed A + component labels, same graphs as the dense path):
+# 128k dense graphs at n = 256 are 17 GB, compact 1.1 GB.
+# Depth 12: edge bias on adjacency rows (ebd12hd2_*: m* ~ 6 flat over n = 32-128) and random IDs
+# at bias start 2 (ebd12rid_b2*: m* 6 -> ~10 over n = 32-128), 4 seeds, widths around those m*.
+for _n in (192, 256):
+    SWEEPS[f"ebd12hd2_{_n}"] = dict(SWEEPS["ebd12hd2_128"], ns=[_n], compact=True,
+                                    widths_by_n={_n: [4, 6, 8, 12]})
+    SWEEPS[f"ebd12rid_b2_{_n}"] = dict(SWEEPS["ebd12rid_b2_128"], ns=[_n], compact=True,
+                                       widths_by_n={_n: [8, 12, 16, 24]})
+# Depth 6 encodings: k-hop rows, n^1.27 (khop2, n = 32-72) and n^1.03 (khop4, n = 40-72). Widths
+# bracket each line's prediction (khop2 ~36 at n = 96; khop4 ~6 at 96, ~8 at 128), 2 seeds.
+SWEEPS["enc_khop2_L"] = dict(SWEEPS["enc_khop2"], ns=[96], seeds=[0, 1], compact=True,
+                             widths_by_n={96: [24, 32, 48, 64]})
+SWEEPS["enc_khop4_L"] = dict(SWEEPS["enc_khop4"], ns=[96, 128], seeds=[0, 1], compact=True,
+                             widths_by_n={96: [4, 6, 8, 12, 16], 128: [6, 8, 12, 16, 24]})
+
 
 def set_seed(seed):
     random.seed(seed)
@@ -588,6 +606,68 @@ def relabelled(gen, num, n, seed, chord_frac=0.5, dmin=6, dtype=np.float32):
     return torch.from_numpy(np.stack(As)), torch.from_numpy(np.stack(Rs))
 
 
+def relabelled_compact(gen, num, n, seed, chord_frac=0.5, dmin=6):
+    """relabelled() in 1/8 + 1/n of the memory: A + I bit-packed along its rows (np.packbits) and,
+    in place of R, one component label per node (the smallest node index it reaches). Same rng
+    calls, so the same graphs as relabelled() for the same seed. 2026-12-07: 128k graphs at
+    n = 256 are 17 GB dense (A + R as uint8), 1.1 GB here."""
+    rng = np.random.default_rng(seed + 1)
+    As, Cs = [], []
+    for A, _ in raw_graphs(gen, num, n, seed, chord_frac, dmin):
+        perm = rng.permutation(n)
+        A = A[np.ix_(perm, perm)]
+        As.append(np.packbits((A + np.eye(n, dtype=np.float32)).astype(np.uint8), axis=-1))
+        Cs.append(reachability(A).astype(bool).argmax(axis=1).astype(np.int16))
+    return torch.from_numpy(np.stack(As)), torch.from_numpy(np.stack(Cs))
+
+
+class Packed:
+    """Bit-packed 0/1 matrices (N, n, ceil(n/8)) that index like the dense (N, n, n) tensor;
+    dense() unpacks a batch, on whatever device the bits live on."""
+
+    def __init__(self, bits, n):
+        self.bits, self.n = bits, n
+
+    def size(self, dim=None):
+        s = (self.bits.size(0), self.n, self.n)
+        return s if dim is None else s[dim]
+
+    def __getitem__(self, idx):
+        return Packed(self.bits[idx], self.n)
+
+    def to(self, device):
+        return Packed(self.bits.to(device), self.n)
+
+    def dense(self):
+        sh = torch.arange(7, -1, -1, device=self.bits.device, dtype=torch.uint8)
+        return ((self.bits.unsqueeze(-1) >> sh) & 1).flatten(-2)[..., :self.n]
+
+
+class Components:
+    """Reachability matrices stored as per-node component labels (N, n); dense() gives R."""
+
+    def __init__(self, comp):
+        self.comp = comp
+
+    def size(self, dim=None):
+        s = (self.comp.size(0), self.comp.size(1), self.comp.size(1))
+        return s if dim is None else s[dim]
+
+    def __getitem__(self, idx):
+        return Components(self.comp[idx])
+
+    def to(self, device):
+        return Components(self.comp.to(device))
+
+    def dense(self):
+        return (self.comp.unsqueeze(-1) == self.comp.unsqueeze(-2)).to(torch.uint8)
+
+
+def dense(x):
+    """A batch of A or R as a tensor, whether it is stored dense, packed or as labels."""
+    return x if torch.is_tensor(x) else x.dense()
+
+
 @torch.no_grad()
 def metrics(model, A, R, bs=128):
     """Exact-match (whole matrix right) and pair accuracy (fraction of off-diagonal
@@ -597,8 +677,8 @@ def metrics(model, A, R, bs=128):
     off = ~torch.eye(n, dtype=torch.bool, device=DEVICE)
     exact = pair = 0.0
     for i in range(0, A.size(0), bs):
-        lo = model(A[i:i+bs].to(DEVICE).float())
-        ok = (lo > 0) == (R[i:i+bs].to(DEVICE) > 0.5)
+        lo = model(dense(A[i:i+bs].to(DEVICE)).float())
+        ok = (lo > 0) == (dense(R[i:i+bs].to(DEVICE)) > 0.5)
         exact += ok.all(dim=(1, 2)).float().sum().item()
         pair += ok[:, off].float().mean(dim=1).sum().item()
     return exact / A.size(0), pair / A.size(0)
@@ -670,6 +750,13 @@ def make_splits(cfg, seed):
         g, n = cfg["gen"], cfg["n"]
         kw = dict(chord_frac=cfg.get("chord_frac", 0.5), dmin=cfg.get("dmin", 6))
         tag = f"{g}_n{n}_cf{kw['chord_frac']}_d{kw['dmin']}"
+        if cfg.get("compact"):   # bit-packed A + component labels (large n), see relabelled_compact
+            sets = [cached(f"{tag}_N{num}_s{sd}_pk", lambda num=num, sd=sd:
+                           relabelled_compact(g, num, n, sd, **kw))
+                    for num, sd in ((cfg.get("train_from", cfg["train"]), seed),
+                                    (cfg["val"], seed + 5555), (cfg["test"], seed + 9999))]
+            (a, c), va, te = [(Packed(a, n), Components(c)) for a, c in sets]
+            return (a[:cfg["train"]], c[:cfg["train"]]), va, te
         # 0/1 matrices stored as uint8 (4x smaller); batches are cast to float on use.
         # train_from: build (or reuse) that larger cached set and train on its first `train`
         # graphs (small-budget pilots at n = 32, where fresh swap graphs are slow to draw).
@@ -886,7 +973,7 @@ def aux_metrics(model, A, bs=128):
     n, off = A.size(1), None
     acc = {L: 0.0 for L in model.aux}
     for i in range(0, A.size(0), bs):
-        Ab = A[i:i+bs].to(DEVICE).float()
+        Ab = dense(A[i:i+bs].to(DEVICE)).float()
         if off is None:
             off = ~torch.eye(n, dtype=torch.bool, device=DEVICE)
         _, outs = model(Ab, with_aux=True)
@@ -940,13 +1027,13 @@ def train_one(cfg, width, lr, seed, splits):
         tot = 0.0
         for i in range(0, N, bs):
             idx = perm[i:i+bs]
-            Ab = Atr_d[idx].float()
+            Ab = dense(Atr_d[idx]).float()
             if cfg.get("aux"):
                 logits, outs = model(Ab, with_aux=True)
-                loss = (F.binary_cross_entropy_with_logits(logits, Rtr_d[idx].float())
+                loss = (F.binary_cross_entropy_with_logits(logits, dense(Rtr_d[idx]).float())
                         + cfg.get("aux_weight", 0.3) * model.aux_loss(Ab, outs))
             else:
-                loss = F.binary_cross_entropy_with_logits(model(Ab), Rtr_d[idx].float())
+                loss = F.binary_cross_entropy_with_logits(model(Ab), dense(Rtr_d[idx]).float())
             opt.zero_grad(); loss.backward()
             if cfg.get("clip"):
                 torch.nn.utils.clip_grad_norm_(model.parameters(), cfg["clip"])
@@ -1061,7 +1148,8 @@ def prepare(name, workers=None):
     # cap by RAM: a uint8 set of `size` graphs holds A and R (2 n^2 bytes per graph) and its
     # build peaks at ~2x that. 4 n = 128 seeds at once on Kaggle (30 GB) got a Pool worker
     # killed and Pool waited on it forever (2026-11-06, no output for 11 h).
-    peak = max(4 * size * n * n for n, size, _ in jobs)
+    per = (lambda n: n * n / 4 + 4 * n) if cfg.get("compact") else (lambda n: 4 * n * n)
+    peak = max(size * per(n) for n, size, _ in jobs)
     ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     workers = workers or max(1, min(len(jobs), os.cpu_count() or 1, int(0.7 * ram // peak)))
     print(f"{name}: preparing {len(jobs)} datasets with {workers} processes -> {CACHE_DIR}")
