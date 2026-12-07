@@ -453,6 +453,9 @@ for _n in (192, 256):
 # bracket each line's prediction (khop2 ~36 at n = 96; khop4 ~6 at 96, ~8 at 128), 2 seeds.
 SWEEPS["enc_khop2_L"] = dict(SWEEPS["enc_khop2"], ns=[96], seeds=[0, 1], compact=True,
                              widths_by_n={96: [24, 32, 48, 64]})
+# ebd12hd2_192 (2026-12-07, VM died after 10 of 12 runs): m = 4 0 / 4, m = 6 0 / 3, m = 8 1 / 3 reach
+# 0.95 (n = 128: m = 6 3 / 4, m = 12 4 / 4), so m* > 8 at n = 192; add m = 12 to bracket it.
+SWEEPS["ebd12hd2_192"]["widths_by_n"] = {192: [4, 6, 8, 12]}
 # ebd12rid_b2_128 stopped at 6 of 12 runs (VM lost, 2026-11-20); the rest run with compact storage
 # (same graphs, 4x less GPU memory than its dense 4.2 GB set per worker).
 SWEEPS["ebd12rid_b2_128"]["compact"] = True

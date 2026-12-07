@@ -1,0 +1,7 @@
+/usr/local/lib/python3.13/dist-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+ebd12hd2_192: preparing 4 datasets with 2 processes -> /content/width_cache
+  ready: n=192 train=128000 seed=1  (1305s)
+  ready: n=192 train=128000 seed=0  (1314s)
+  ready: n=192 train=128000 seed=2  (2579s)
+  ready: n=192 train=128000 seed=3  (2585s)
