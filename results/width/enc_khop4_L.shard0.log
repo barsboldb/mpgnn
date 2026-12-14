@@ -1,0 +1,8 @@
+/usr/local/lib/python3.13/dist-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+Device cuda | sweep enc_khop4_L shard 0/5: 2 runs to go (0 on disk)
+  loading data for seed 0, n=96, 128000 train graphs...
+  waiting for swap_n96_cf0.25_d6_N400_s5555_pk (0 min)
+  [1/2] n=96  L=6  N=128000 m=4    H=1   lr=0.001   seed=0  train=0.303 val=0.383 test@bestval=0.395 test@final=0.323  (914.9s)
+  loading data for seed 1, n=96, 128000 train graphs...
+  [2/2] n=96  L=6  N=128000 m=4    H=1   lr=0.001   seed=1  train=0.290 val=0.497 test@bestval=0.497 test@final=0.292  (754.9s)

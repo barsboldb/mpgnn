@@ -459,8 +459,11 @@ SWEEPS["ebd12hd2_192"]["widths_by_n"] = {192: [4, 6, 8, 12]}
 # ebd12rid_b2_128 stopped at 6 of 12 runs (VM lost, 2026-11-20); the rest run with compact storage
 # (same graphs, 4x less GPU memory than its dense 4.2 GB set per worker).
 SWEEPS["ebd12rid_b2_128"]["compact"] = True
+# n = 96 (2026-12-14, Colab L4): m* 10.2 (seeds 10.5 / 10.0), above the n^1.03 line's ~6; with it the
+# seed-mean slope over n = 40-96 is n^1.25 and the 72 -> 96 step alone n^1.6, which puts n = 128 at
+# ~15-16, so its widths move up from 6-24 to 8-32.
 SWEEPS["enc_khop4_L"] = dict(SWEEPS["enc_khop4"], ns=[96, 128], seeds=[0, 1], compact=True,
-                             widths_by_n={96: [4, 6, 8, 12, 16], 128: [6, 8, 12, 16, 24]})
+                             widths_by_n={96: [4, 6, 8, 12, 16], 128: [8, 12, 16, 24, 32]})
 
 
 def set_seed(seed):
